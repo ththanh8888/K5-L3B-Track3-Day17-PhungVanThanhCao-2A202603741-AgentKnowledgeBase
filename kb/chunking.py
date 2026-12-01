@@ -45,8 +45,44 @@ def heading_chunks(page: dict, max_chars: int = 2000) -> list[dict]:
         most ~max_chars, each piece keeping the same breadcrumb.
       * Chunk text = breadcrumb + "\\n\\n" + body. Use _chunk() to build the dict.
     """
-    # Part 2 — TODO: walk the lines, track the heading path, flush a chunk per section
-    raise NotImplementedError("TODO(Part 2): walk the lines, track the heading path, flush a chunk per section")
+    out: list[dict] = []
+    path: list[tuple[int, str]] = []  # current (level, heading) path, H2 and deeper
+    body: list[str] = []
+    in_fence = False
+
+    def flush() -> None:
+        text = "\n".join(body).strip()
+        body.clear()
+        if not text:
+            return
+        breadcrumb = " > ".join([page["title"]] + [name for _, name in path])
+        pieces = [text]
+        if len(text) > max_chars:
+            # pack paragraphs greedily; a single oversized paragraph stays whole
+            pieces = []
+            for para in re.split(r"\n\s*\n", text):
+                if pieces and len(pieces[-1]) + 2 + len(para) <= max_chars:
+                    pieces[-1] += "\n\n" + para
+                else:
+                    pieces.append(para)
+        for piece in pieces:
+            out.append(_chunk(page, len(out), breadcrumb, breadcrumb + "\n\n" + piece))
+
+    for line in page["markdown"].splitlines():
+        if _FENCE.match(line.lstrip()):  # also catches indented fences
+            in_fence = not in_fence
+        heading = None if in_fence else _HEADING.match(line)
+        if heading is None:
+            body.append(line)
+            continue
+        flush()  # close the previous section before the path changes
+        level = len(heading.group(1))
+        while path and path[-1][0] >= level:
+            path.pop()
+        if level > 1:  # the H1 is the page title
+            path.append((level, heading.group(2).strip()))
+    flush()
+    return out
 
 
 def _chunk(page: dict, i: int, breadcrumb: str, text: str) -> dict:
